@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div id="enrollmentContent" class="container mt-4 hidden">
+    <h1>Academic Enrollment</h1>
+
+    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 2rem; margin-top: 2rem;">
+        <!-- Course Enrollment -->
+        <div class="card">
+            <h2>Enroll in Course</h2>
+            <div id="courseMsg" class="alert hidden"></div>
+            <form id="courseForm">
+                <div class="form-group">
+                    <label for="studentSelect1">Student</label>
+                    <select id="studentSelect1" required></select>
+                </div>
+                <div class="form-group">
+                    <label for="courseSelect">Course</label>
+                    <select id="courseSelect" required></select>
+                </div>
+                <button type="submit">Enroll</button>
+            </form>
+        </div>
+
+        <!-- Module Enrollment -->
+        <div class="card">
+            <h2>Enroll in Module</h2>
+            <div id="moduleMsg" class="alert hidden"></div>
+            <form id="moduleForm">
+                <div class="form-group">
+                    <label for="studentSelect2">Student</label>
+                    <select id="studentSelect2" required></select>
+                </div>
+                <div class="form-group">
+                    <label for="moduleSelect">Module</label>
+                    <select id="moduleSelect" required></select>
+                </div>
+                <button type="submit">Enroll</button>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        const role = localStorage.getItem('user_role');
+        if (role !== 'DIRECTOR') {
+            window.location.href = '/dashboard';
+            return;
+        }
+        document.getElementById('enrollmentContent').classList.remove('hidden');
+        loadOptions();
+    });
+
+    async function loadOptions() {
+        try {
+            const data = await apiCall('/enrollment/options');
+
+            const students = data.students.map(s => `<option value="${s.id}">${s.id}</option>`).join('');
+            document.getElementById('studentSelect1').innerHTML = students;
+            document.getElementById('studentSelect2').innerHTML = students;
+
+            document.getElementById('courseSelect').innerHTML = data.courses.map(c => `<option value="${c.code}">${c.name}</option>`).join('');
+            document.getElementById('moduleSelect').innerHTML = data.modules.map(m => `<option value="${m.code}">${m.code} (${m.course})</option>`).join('');
+
+        } catch (err) {
+            console.error("Failed to load options", err);
+        }
+    }
+
+    async function handleEnrollment(type, studentId, code, msgId) {
+        const msgDiv = document.getElementById(msgId);
+        msgDiv.classList.add('hidden');
+
+        try {
+            await apiCall(`/enrollment/${type}`, 'POST', { student_id: studentId, code: code });
+            msgDiv.textContent = 'Enrollment successful!';
+            msgDiv.style.color = 'var(--success)';
+            msgDiv.style.borderColor = 'var(--success)';
+            msgDiv.style.backgroundColor = 'rgba(34, 197, 94, 0.1)';
+            msgDiv.classList.remove('hidden');
+        } catch (err) {
+            msgDiv.textContent = err.message;
+            msgDiv.style.color = 'var(--danger)';
+            msgDiv.style.borderColor = 'var(--danger)';
+            msgDiv.style.backgroundColor = 'rgba(239, 68, 68, 0.1)';
+            msgDiv.classList.remove('hidden');
+        }
+    }
+
+    document.getElementById('courseForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        handleEnrollment('course', document.getElementById('studentSelect1').value, document.getElementById('courseSelect').value, 'courseMsg');
+    });
+
+    document.getElementById('moduleForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        handleEnrollment('module', document.getElementById('studentSelect2').value, document.getElementById('moduleSelect').value, 'moduleMsg');
+    });
+</script>
+{% endblock %}

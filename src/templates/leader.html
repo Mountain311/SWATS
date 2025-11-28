@@ -1,0 +1,197 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div id="leaderContent" class="container mt-4 hidden">
+    <h1>Module Leader Dashboard</h1>
+
+    <div id="loading" class="text-center mt-4">
+        <p>Loading modules...</p>
+    </div>
+
+    <div id="modulesContainer" class="mt-4">
+        <!-- Populated by JS -->
+    </div>
+</div>
+
+<!-- Attendance Modal -->
+<div id="attendanceModal" class="hidden"
+    style="position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); z-index: 1000; display: flex; justify-content: center; align-items: center;">
+    <div class="card" style="width: 90%; max-width: 600px; max-height: 90vh; overflow-y: auto;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+            <h2>Record Attendance</h2>
+            <button onclick="closeModal()"
+                style="background: transparent; border: 1px solid var(--border); color: var(--text-main);">Close</button>
+        </div>
+        <div id="modalContent">
+            <form id="attendanceForm">
+                <div class="form-group">
+                    <label for="sessionDate">Session Date</label>
+                    <input type="date" id="sessionDate" required>
+                </div>
+                <div id="studentList" style="margin-top: 1rem;">
+                    <!-- Populated by JS -->
+                </div>
+                <button type="submit" style="margin-top: 1rem;">Submit Attendance</button>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    let currentModule = null;
+    let modulesData = [];
+
+    document.addEventListener('DOMContentLoaded', () => {
+        const role = localStorage.getItem('user_role');
+        if (role !== 'STAFF') {
+            window.location.href = '/dashboard';
+            return;
+        }
+        document.getElementById('leaderContent').classList.remove('hidden');
+        document.getElementById('attendanceModal').style.display = 'none';
+
+        // Set today's date as default
+        const today = new Date().toISOString().split('T')[0];
+        document.getElementById('sessionDate').value = today;
+
+        loadModules();
+    });
+
+    function closeModal() {
+        document.getElementById('attendanceModal').style.display = 'none';
+    }
+
+    function openAttendanceModal(moduleCode) {
+        currentModule = modulesData.find(m => m.module_code === moduleCode);
+        if (!currentModule) return;
+
+        const studentList = document.getElementById('studentList');
+        studentList.innerHTML = currentModule.students.map(s => `
+            <div style="display: flex; justify-content: space-between; align-items: center; padding: 0.5rem; border-bottom: 1px solid var(--border);">
+                <span>${s.student_id}</span>
+                <select id="status_${s.student_id}" style="padding: 0.25rem;">
+                    <option value="PRESENT">Present</option>
+                    <option value="ABSENT">Absent</option>
+                </select>
+            </div>
+        `).join('');
+
+        document.getElementById('attendanceModal').style.display = 'flex';
+    }
+
+    document.getElementById('attendanceForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+
+        const sessionDate = document.getElementById('sessionDate').value;
+        const attendance = currentModule.students.map(s => ({
+            student_id: s.student_id,
+            status: document.getElementById(`status_${s.student_id}`).value
+        }));
+
+        try {
+            const result = await apiCall('/attendance/submit-register', 'POST', {
+                module_code: currentModule.module_code,
+                session_date: sessionDate,
+                attendance: attendance
+            });
+
+            alert(`Attendance recorded successfully! Processed ${result.processed} students.`);
+            closeModal();
+            loadModules(); // Refresh data
+        } catch (err) {
+            alert(`Error: ${err.message}`);
+        }
+    });
+
+    async function updateGrade(moduleCode, studentId, currentGrade) {
+        const newGrade = prompt(`Enter new grade for ${studentId}:`, currentGrade || '');
+
+        if (newGrade === null || newGrade === '') return; // User cancelled
+
+        const gradeValue = parseFloat(newGrade);
+        if (isNaN(gradeValue) || gradeValue < 0 || gradeValue > 100) {
+            alert('Please enter a valid grade between 0 and 100');
+            return;
+        }
+
+        try {
+            await apiCall('/grades/update', 'POST', {
+                module_code: moduleCode,
+                student_id: studentId,
+                grade: gradeValue
+            });
+
+            alert('Grade updated successfully!');
+            loadModules(); // Refresh data
+        } catch (err) {
+            alert(`Error: ${err.message}`);
+        }
+    }
+
+    async function loadModules() {
+        const container = document.getElementById('modulesContainer');
+        const loading = document.getElementById('loading');
+
+        try {
+            const modules = await apiCall('/modules/my-modules');
+            modulesData = modules;
+            loading.style.display = 'none';
+
+            if (modules.length === 0) {
+                container.innerHTML = '<p>No modules assigned.</p>';
+                return;
+            }
+
+            container.innerHTML = modules.map(mod => `
+                <div class="card mt-4">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+                        <h2>${mod.module_code}</h2>
+                        <button onclick="openAttendanceModal('${mod.module_code}')" 
+                            style="padding: 0.5rem 1rem; background-color: var(--primary); color: white;">
+                            Record Attendance
+                        </button>
+                    </div>
+                    <div style="overflow-x: auto;">
+                        <table style="width: 100%; border-collapse: collapse; text-align: left;">
+                            <thead>
+                                <tr style="border-bottom: 1px solid var(--border);">
+                                    <th style="padding: 1rem;">Student ID</th>
+                                    <th style="padding: 1rem;">Attendance</th>
+                                    <th style="padding: 1rem;">Current Grade</th>
+                                    <th style="padding: 1rem;">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${mod.students.map(s => `
+                                    <tr style="border-bottom: 1px solid var(--border);">
+                                        <td style="padding: 1rem;">${s.student_id}</td>
+                                        <td style="padding: 1rem;">
+                                            <span style="color: ${s.attendance_pct < 50 ? 'var(--danger)' : 'var(--success)'}">
+                                                ${s.attendance_pct}%
+                                            </span>
+                                        </td>
+                                        <td style="padding: 1rem;">
+                                            ${s.grade !== null ? s.grade : '<span class="text-muted">N/A</span>'}
+                                        </td>
+                                        <td style="padding: 1rem;">
+                                            <button onclick="updateGrade('${mod.module_code}', '${s.student_id}', ${s.grade})" 
+                                                style="padding: 0.25rem 0.5rem; font-size: 0.8rem;">
+                                                Edit Grade
+                                            </button>
+                                        </td>
+                                    </tr>
+                                `).join('')}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            `).join('');
+
+        } catch (err) {
+            loading.innerHTML = `<p style="color: var(--danger);">Error: ${err.message}</p>`;
+        }
+    }
+</script>
+{% endblock %}

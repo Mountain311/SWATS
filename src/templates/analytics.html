@@ -1,0 +1,302 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div id="analyticsContent" class="container mt-4 hidden">
+    <h1>Analytics Dashboard</h1>
+
+    <div class="card mt-4">
+        <h2>Trends & Correlations</h2>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 2rem;">
+            <div>
+                <canvas id="trendChart"></canvas>
+            </div>
+            <div>
+                <canvas id="correlationChart"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <div class="card mt-4">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+            <h2>Risk Analysis</h2>
+            <button onclick="loadData()" style="padding: 0.5rem 1rem; font-size: 0.9rem;">Refresh Data</button>
+        </div>
+
+        <div style="overflow-x: auto;">
+            <table style="width: 100%; border-collapse: collapse; text-align: left;">
+                <thead>
+                    <tr style="border-bottom: 1px solid var(--border);">
+                        <th style="padding: 1rem;">Student ID</th>
+                        <th style="padding: 1rem;">Risk Score</th>
+                        <th style="padding: 1rem;">Name (If Authorized)</th>
+                        <th style="padding: 1rem;">Status</th>
+                        <th style="padding: 1rem;">Actions</th>
+                    </tr>
+                </thead>
+                <tbody id="riskTableBody">
+                    <!-- Populated by JS -->
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Details Modal -->
+<div id="detailsModal" class="hidden"
+    style="position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); z-index: 1000; display: flex; justify-content: center; align-items: center;">
+    <div class="card" style="width: 90%; max-width: 800px; max-height: 90vh; overflow-y: auto;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+            <h2>Student Details</h2>
+            <button onclick="closeModal()"
+                style="background: transparent; border: 1px solid var(--border); color: var(--text-main);">Close</button>
+        </div>
+        <div id="modalContent"></div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        const role = localStorage.getItem('user_role');
+
+        // Allow OFFICER and DIRECTOR
+        if (role !== 'OFFICER' && role !== 'DIRECTOR') {
+            window.location.href = '/dashboard';
+            return;
+        }
+
+        document.getElementById('analyticsContent').classList.remove('hidden');
+        loadData();
+        document.getElementById('detailsModal').style.display = 'none';
+
+        // Adjust table headers for DIRECTOR
+        if (role === 'DIRECTOR') {
+            const thead = document.querySelector('thead tr');
+            thead.innerHTML = `
+                <th style="padding: 1rem;">Student ID (Hashed)</th>
+                <th style="padding: 1rem;">Risk Score</th>
+            `;
+        }
+    });
+
+    function closeModal() {
+        document.getElementById('detailsModal').style.display = 'none';
+    }
+
+    async function viewDetails(studentId) {
+        const modal = document.getElementById('detailsModal');
+        const content = document.getElementById('modalContent');
+        const role = localStorage.getItem('user_role');
+
+        modal.style.display = 'flex';
+        content.innerHTML = '<p class="text-center">Loading...</p>';
+
+        try {
+            const data = await apiCall(`/analytics/student/${studentId}`);
+
+            let html = `
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 2rem;">
+                <div>
+                    <strong>Student ID:</strong> ${data.student_id}<br>
+                    <strong>Name:</strong> ${data.username}<br>
+                    <strong>Risk Score:</strong> ${data.risk_score !== null ? data.risk_score.toFixed(1) : 'N/A'}
+                </div>
+            </div>
+            
+            <h3>Grades</h3>
+            <table style="width: 100%; margin-bottom: 2rem; border-collapse: collapse;">
+                <thead><tr style="border-bottom: 1px solid var(--border);"><th style="text-align: left; padding: 0.5rem;">Module</th><th style="text-align: left; padding: 0.5rem;">Grade</th><th style="text-align: left; padding: 0.5rem;">Action</th></tr></thead>
+                <tbody>
+                    ${data.grades.map(g => `
+                        <tr>
+                            <td style="padding: 0.5rem;">${g.module}</td>
+                            <td style="padding: 0.5rem;">${g.grade}</td>
+                            <td style="padding: 0.5rem;">
+                                <button onclick="updateGrade('${g.module}', '${data.student_id}', ${g.grade})" style="padding: 0.25rem 0.5rem; font-size: 0.8rem;">Edit</button>
+                            </td>
+                        </tr>`).join('')}
+                </tbody>
+            </table>
+
+            ${role === 'OFFICER' ? `
+            <h3>Wellbeing History</h3>
+            <table style="width: 100%; margin-bottom: 2rem; border-collapse: collapse;">
+                <thead><tr style="border-bottom: 1px solid var(--border);"><th style="text-align: left; padding: 0.5rem;">Week</th><th style="text-align: left; padding: 0.5rem;">Stress (1-5)</th><th style="text-align: left; padding: 0.5rem;">Sleep (Hrs)</th></tr></thead>
+                <tbody>
+                    ${data.surveys.map(s => `<tr><td style="padding: 0.5rem;">${s.week}</td><td style="padding: 0.5rem;">${s.stress}</td><td style="padding: 0.5rem;">${s.sleep}</td></tr>`).join('')}
+                </tbody>
+            </table>
+            ` : ''}
+
+            <h3>Attendance History</h3>
+            <table style="width: 100%; border-collapse: collapse;">
+                <thead><tr style="border-bottom: 1px solid var(--border);"><th style="text-align: left; padding: 0.5rem;">Date</th><th style="text-align: left; padding: 0.5rem;">Module</th><th style="text-align: left; padding: 0.5rem;">Status</th><th style="text-align: left; padding: 0.5rem;">Action</th></tr></thead>
+                <tbody>
+                    ${data.attendance.map(a => `
+                        <tr>
+                            <td style="padding: 0.5rem;">${a.date}</td>
+                            <td style="padding: 0.5rem;">${a.module}</td>
+                            <td style="padding: 0.5rem;">${a.status}</td>
+                            <td style="padding: 0.5rem;">
+                                <button onclick="updateAttendance('${a.module}', '${data.student_id}', '${a.date}', '${a.status}')" style="padding: 0.25rem 0.5rem; font-size: 0.8rem;">Edit</button>
+                            </td>
+                        </tr>`).join('')}
+                </tbody>
+            </table>
+        `;
+            content.innerHTML = html;
+
+        } catch (err) {
+            content.innerHTML = `<p style="color: var(--danger);">Error: ${err.message}</p>`;
+        }
+    }
+
+    async function updateGrade(moduleCode, studentId, currentGrade) {
+        const newGrade = prompt(`Enter new grade for ${moduleCode}:`, currentGrade);
+        if (newGrade === null || newGrade === '') return;
+
+        const gradeValue = parseFloat(newGrade);
+        if (isNaN(gradeValue) || gradeValue < 0 || gradeValue > 100) {
+            alert('Please enter a valid grade between 0 and 100');
+            return;
+        }
+
+        try {
+            await apiCall('/grades/update', 'POST', {
+                module_code: moduleCode,
+                student_id: studentId,
+                grade: gradeValue
+            });
+            alert('Grade updated successfully');
+            viewDetails(studentId); // Refresh modal
+            loadData(); // Refresh main table
+        } catch (err) {
+            alert(`Error: ${err.message}`);
+        }
+    }
+
+    async function updateAttendance(moduleCode, studentId, date, currentStatus) {
+        const newStatus = prompt(`Enter new status (PRESENT/ABSENT) for ${date}:`, currentStatus);
+        if (newStatus === null || newStatus === '') return;
+
+        const status = newStatus.toUpperCase();
+        if (status !== 'PRESENT' && status !== 'ABSENT') {
+            alert('Status must be PRESENT or ABSENT');
+            return;
+        }
+
+        try {
+            await apiCall('/attendance/update', 'POST', {
+                module_code: moduleCode,
+                student_id: studentId,
+                session_date: date,
+                status: status
+            });
+            alert('Attendance updated successfully');
+            viewDetails(studentId); // Refresh modal
+            loadData(); // Refresh main table
+        } catch (err) {
+            alert(`Error: ${err.message}`);
+        }
+    }
+
+    async function loadData() {
+        const tbody = document.getElementById('riskTableBody');
+        tbody.innerHTML = '<tr><td colspan="5" class="text-center" style="padding: 2rem;">Loading...</td></tr>';
+        const role = localStorage.getItem('user_role');
+
+        try {
+            // Both roles use same endpoint, backend handles data difference
+            const data = await apiCall('/analytics/risk-list');
+
+            if (data.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="5" class="text-center" style="padding: 2rem;">No data found</td></tr>';
+                return;
+            }
+
+            tbody.innerHTML = data.map(row => {
+                const riskClass = row.risk_score > 70 ? 'color: var(--danger); font-weight: bold;' :
+                    row.risk_score > 40 ? 'color: orange;' : 'color: var(--success);';
+
+                if (role === 'DIRECTOR') {
+                    return `
+                    <tr style="border-bottom: 1px solid var(--border);">
+                        <td style="padding: 1rem;">${row.student_id}</td>
+                        <td style="padding: 1rem; ${riskClass}">${row.risk_score.toFixed(1)}</td>
+                    </tr>
+                    `;
+                } else {
+                    // OFFICER View
+                    return `
+                    <tr style="border-bottom: 1px solid var(--border);">
+                        <td style="padding: 1rem;">${row.student_id}</td>
+                        <td style="padding: 1rem; ${riskClass}">${row.risk_score.toFixed(1)}</td>
+                        <td style="padding: 1rem;">${row.username || '<span class="text-muted">Unknown</span>'}</td>
+                        <td style="padding: 1rem;">
+                            ${row.risk_score > 50 ? '⚠️ At Risk' : '✅ Normal'}
+                        </td>
+                        <td style="padding: 1rem;">
+                            <button onclick="viewDetails('${row.student_id}')" style="padding: 0.25rem 0.5rem; font-size: 0.8rem;">View Details</button>
+                        </td>
+                    </tr>
+                    `;
+                }
+            }).join('');
+
+            renderCharts(data);
+
+        } catch (err) {
+            tbody.innerHTML = `<tr><td colspan="5" class="text-center" style="padding: 2rem; color: var(--danger);">Error: ${err.message}</td></tr>`;
+        }
+    }
+
+    function renderCharts(data) {
+        const riskScores = data.map(d => d.risk_score);
+        const labels = data.map(d => d.student_id);
+
+        if (window.trendChartInstance) window.trendChartInstance.destroy();
+        if (window.correlationChartInstance) window.correlationChartInstance.destroy();
+
+        const ctx1 = document.getElementById('trendChart').getContext('2d');
+        window.trendChartInstance = new Chart(ctx1, {
+            type: 'bar',
+            data: {
+                labels: labels,
+                datasets: [{
+                    label: 'Risk Score by Student',
+                    data: riskScores,
+                    backgroundColor: riskScores.map(s => s > 70 ? 'rgba(239, 68, 68, 0.5)' : 'rgba(34, 197, 94, 0.5)'),
+                    borderColor: riskScores.map(s => s > 70 ? 'rgb(239, 68, 68)' : 'rgb(34, 197, 94)'),
+                    borderWidth: 1
+                }]
+            },
+            options: {
+                responsive: true,
+                plugins: { title: { display: true, text: 'Risk Distribution' } }
+            }
+        });
+
+        const highRisk = riskScores.filter(s => s > 70).length;
+        const medRisk = riskScores.filter(s => s > 40 && s <= 70).length;
+        const lowRisk = riskScores.filter(s => s <= 40).length;
+
+        const ctx2 = document.getElementById('correlationChart').getContext('2d');
+        window.correlationChartInstance = new Chart(ctx2, {
+            type: 'doughnut',
+            data: {
+                labels: ['High Risk', 'Medium Risk', 'Low Risk'],
+                datasets: [{
+                    data: [highRisk, medRisk, lowRisk],
+                    backgroundColor: ['#ef4444', '#f97316', '#22c55e']
+                }]
+            },
+            options: {
+                responsive: true,
+                plugins: { title: { display: true, text: 'Risk Overview' } }
+            }
+        });
+    }
+</script>
+{% endblock %}

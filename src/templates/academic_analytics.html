@@ -1,0 +1,258 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="container mt-4">
+    <h1>Academic Analytics</h1>
+
+    <!-- Stats Overview -->
+    <div class="card mt-4">
+        <h2>Course Performance</h2>
+        <div id="courseStats"
+            style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; margin-bottom: 2rem;">
+            <!-- Populated by JS -->
+        </div>
+    </div>
+
+    <!-- Charts -->
+    <div class="card mt-4">
+        <h2>Correlations</h2>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 2rem;">
+            <div>
+                <canvas id="gradeAttendanceChart"></canvas>
+            </div>
+            <div>
+                <canvas id="modulePerformanceChart"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <!-- Student List -->
+    <div class="card mt-4">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+            <h2>Student Academic List</h2>
+            <button onclick="loadData()" style="padding: 0.5rem 1rem; font-size: 0.9rem;">Refresh Data</button>
+        </div>
+
+        <div style="overflow-x: auto;">
+            <table style="width: 100%; border-collapse: collapse; text-align: left;">
+                <thead>
+                    <tr style="border-bottom: 1px solid var(--border);">
+                        <th style="padding: 1rem;">Student ID</th>
+                        <th style="padding: 1rem;">Name</th>
+                        <th style="padding: 1rem;">Avg Grade</th>
+                        <th style="padding: 1rem;">Attendance %</th>
+                        <th style="padding: 1rem;">Actions</th>
+                    </tr>
+                </thead>
+                <tbody id="academicTableBody">
+                    <!-- Populated by JS -->
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Details Modal -->
+<div id="detailsModal" class="hidden"
+    style="position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); z-index: 1000; display: flex; justify-content: center; align-items: center;">
+    <div class="card" style="width: 90%; max-width: 800px; max-height: 90vh; overflow-y: auto;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+            <h2>Student Details</h2>
+            <button onclick="closeModal()"
+                style="background: transparent; border: 1px solid var(--border); color: var(--text-main);">Close</button>
+        </div>
+        <div id="modalContent"></div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        loadData();
+        loadStats();
+        document.getElementById('detailsModal').style.display = 'none';
+    });
+
+    function closeModal() {
+        document.getElementById('detailsModal').style.display = 'none';
+    }
+
+    async function loadStats() {
+        try {
+            const data = await apiCall('/analytics/academic-stats');
+
+            // Render Course Stats
+            const statsContainer = document.getElementById('courseStats');
+            statsContainer.innerHTML = data.courses.map(c => `
+                <div style="padding: 1rem; background: var(--bg-secondary); border-radius: 8px;">
+                    <h3>${c.course_code}</h3>
+                    <p>Avg Grade: <strong>${c.average_grade}%</strong></p>
+                    <p>Attendance: <strong>${c.average_attendance}%</strong></p>
+                </div>
+            `).join('');
+
+            // Render Module Chart
+            const ctx = document.getElementById('modulePerformanceChart').getContext('2d');
+            new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: data.modules.map(m => m.module_code),
+                    datasets: [{
+                        label: 'Avg Grade by Module',
+                        data: data.modules.map(m => m.average_grade),
+                        backgroundColor: 'rgba(59, 130, 246, 0.5)',
+                        borderColor: 'rgb(59, 130, 246)',
+                        borderWidth: 1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    plugins: { title: { display: true, text: 'Module Performance' } },
+                    scales: { y: { beginAtZero: true, max: 100 } }
+                }
+            });
+
+        } catch (err) {
+            console.error("Failed to load stats:", err);
+        }
+    }
+
+    async function loadData() {
+        const tbody = document.getElementById('academicTableBody');
+        tbody.innerHTML = '<tr><td colspan="5" class="text-center" style="padding: 2rem;">Loading...</td></tr>';
+
+        try {
+            const data = await apiCall('/analytics/academic-list');
+
+            if (data.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="5" class="text-center" style="padding: 2rem;">No data found</td></tr>';
+                return;
+            }
+
+            tbody.innerHTML = data.map(row => `
+                <tr style="border-bottom: 1px solid var(--border);">
+                    <td style="padding: 1rem;">${row.student_id}</td>
+                    <td style="padding: 1rem;">${row.username || 'Unknown'}</td>
+                    <td style="padding: 1rem;">${row.average_grade}%</td>
+                    <td style="padding: 1rem;">${row.attendance_percentage}%</td>
+                    <td style="padding: 1rem;">
+                        <button onclick="viewDetails('${row.student_id}')" style="padding: 0.25rem 0.5rem; font-size: 0.8rem;">View Details</button>
+                    </td>
+                </tr>
+            `).join('');
+
+            renderCorrelationChart(data);
+
+        } catch (err) {
+            tbody.innerHTML = `<tr><td colspan="5" class="text-center" style="padding: 2rem; color: var(--danger);">Error: ${err.message}</td></tr>`;
+        }
+    }
+
+    function renderCorrelationChart(data) {
+        const ctx = document.getElementById('gradeAttendanceChart').getContext('2d');
+
+        // Scatter plot: Grade vs Attendance
+        const points = data.map(d => ({
+            x: d.attendance_percentage,
+            y: d.average_grade
+        }));
+
+        new Chart(ctx, {
+            type: 'scatter',
+            data: {
+                datasets: [{
+                    label: 'Grade vs Attendance',
+                    data: points,
+                    backgroundColor: 'rgba(255, 99, 132, 0.5)'
+                }]
+            },
+            options: {
+                responsive: true,
+                plugins: { title: { display: true, text: 'Attendance vs Grade Correlation' } },
+                scales: {
+                    x: { title: { display: true, text: 'Attendance %' }, min: 0, max: 100 },
+                    y: { title: { display: true, text: 'Average Grade' }, min: 0, max: 100 }
+                }
+            }
+        });
+    }
+
+    // Reuse viewDetails logic (copied/adapted from analytics.html but simplified)
+    async function viewDetails(studentId) {
+        const modal = document.getElementById('detailsModal');
+        const content = document.getElementById('modalContent');
+
+        modal.style.display = 'flex';
+        content.innerHTML = '<p class="text-center">Loading...</p>';
+
+        try {
+            const data = await apiCall(`/analytics/student/${studentId}`);
+
+            let html = `
+            <div style="margin-bottom: 2rem;">
+                <h3>${data.username} (${data.student_id})</h3>
+            </div>
+            
+            <h3>Grades</h3>
+            <table style="width: 100%; margin-bottom: 2rem; border-collapse: collapse;">
+                <thead><tr style="border-bottom: 1px solid var(--border);"><th style="text-align: left; padding: 0.5rem;">Module</th><th style="text-align: left; padding: 0.5rem;">Grade</th><th style="text-align: left; padding: 0.5rem;">Action</th></tr></thead>
+                <tbody>
+                    ${data.grades.map(g => `
+                        <tr>
+                            <td style="padding: 0.5rem;">${g.module}</td>
+                            <td style="padding: 0.5rem;">${g.grade}</td>
+                            <td style="padding: 0.5rem;">
+                                <button onclick="updateGrade('${g.module}', '${data.student_id}', ${g.grade})" style="padding: 0.25rem 0.5rem; font-size: 0.8rem;">Edit</button>
+                            </td>
+                        </tr>`).join('')}
+                </tbody>
+            </table>
+
+            <h3>Attendance History</h3>
+            <table style="width: 100%; border-collapse: collapse;">
+                <thead><tr style="border-bottom: 1px solid var(--border);"><th style="text-align: left; padding: 0.5rem;">Date</th><th style="text-align: left; padding: 0.5rem;">Module</th><th style="text-align: left; padding: 0.5rem;">Status</th><th style="text-align: left; padding: 0.5rem;">Action</th></tr></thead>
+                <tbody>
+                    ${data.attendance.map(a => `
+                        <tr>
+                            <td style="padding: 0.5rem;">${a.date}</td>
+                            <td style="padding: 0.5rem;">${a.module}</td>
+                            <td style="padding: 0.5rem;">${a.status}</td>
+                            <td style="padding: 0.5rem;">
+                                <button onclick="updateAttendance('${a.module}', '${data.student_id}', '${a.date}', '${a.status}')" style="padding: 0.25rem 0.5rem; font-size: 0.8rem;">Edit</button>
+                            </td>
+                        </tr>`).join('')}
+                </tbody>
+            </table>
+        `;
+            content.innerHTML = html;
+
+        } catch (err) {
+            content.innerHTML = `<p style="color: var(--danger);">Error: ${err.message}</p>`;
+        }
+    }
+
+    async function updateGrade(moduleCode, studentId, currentGrade) {
+        const newGrade = prompt(`Enter new grade for ${moduleCode}:`, currentGrade);
+        if (newGrade === null || newGrade === '') return;
+        const gradeValue = parseFloat(newGrade);
+        if (isNaN(gradeValue) || gradeValue < 0 || gradeValue > 100) { alert('Invalid grade'); return; }
+        try {
+            await apiCall('/grades/update', 'POST', { module_code: moduleCode, student_id: studentId, grade: gradeValue });
+            alert('Grade updated'); viewDetails(studentId); loadData(); loadStats();
+        } catch (err) { alert(`Error: ${err.message}`); }
+    }
+
+    async function updateAttendance(moduleCode, studentId, date, currentStatus) {
+        const newStatus = prompt(`Enter new status (PRESENT/ABSENT) for ${date}:`, currentStatus);
+        if (newStatus === null || newStatus === '') return;
+        const status = newStatus.toUpperCase();
+        if (status !== 'PRESENT' && status !== 'ABSENT') { alert('Invalid status'); return; }
+        try {
+            await apiCall('/attendance/update', 'POST', { module_code: moduleCode, student_id: studentId, session_date: date, status: status });
+            alert('Attendance updated'); viewDetails(studentId); loadData(); loadStats();
+        } catch (err) { alert(`Error: ${err.message}`); }
+    }
+</script>
+{% endblock %}

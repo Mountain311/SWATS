@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="container" style="max-width: 400px; margin-top: 4rem;">
+    <div class="card">
+        <h2 class="text-center" style="margin-bottom: 2rem;">Login to SWATS</h2>
+        <div id="loginError" class="alert hidden"></div>
+        <form id="loginForm">
+            <div class="form-group">
+                <label for="username">Username</label>
+                <input type="text" id="username" name="username" required>
+            </div>
+            <div class="form-group">
+                <label for="password">Password</label>
+                <input type="password" id="password" name="password" required>
+                <div style="margin-top: 0.5rem; display: flex; align-items: center;">
+                    <input type="checkbox" id="showPassword" style="width: auto; margin-right: 0.5rem;">
+                    <label for="showPassword" style="margin-bottom: 0; font-size: 0.9rem; cursor: pointer;">Show
+                        Password</label>
+                </div>
+            </div>
+            <div class="form-group hidden" id="roleSelectGroup">
+                <label for="role">Select Role</label>
+                <select id="role" name="role">
+                    <!-- Options populated by JS -->
+                </select>
+            </div>
+            <button type="submit" style="width: 100%;">Login</button>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    document.getElementById('showPassword').addEventListener('change', (e) => {
+        const passwordInput = document.getElementById('password');
+        passwordInput.type = e.target.checked ? 'text' : 'password';
+    });
+
+    document.getElementById('loginForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const errorDiv = document.getElementById('loginError');
+        const roleSelectGroup = document.getElementById('roleSelectGroup');
+        const roleSelect = document.getElementById('role');
+
+        errorDiv.classList.add('hidden');
+        errorDiv.textContent = '';
+
+        const formData = {
+            username: document.getElementById('username').value,
+            password: document.getElementById('password').value
+        };
+
+        if (!roleSelectGroup.classList.contains('hidden')) {
+            formData.role = roleSelect.value;
+        }
+
+        try {
+            const response = await fetch('/auth/login', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(formData)
+            });
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new Error(data.message || 'Login failed');
+            }
+
+            if (data.status === 'SELECT_CONTEXT') {
+                // Show role selection
+                roleSelect.innerHTML = data.roles.map(r => `<option value="${r}">${r}</option>`).join('');
+                roleSelectGroup.classList.remove('hidden');
+                return;
+            }
+
+            if (data.status === 'SUCCESS') {
+                localStorage.setItem('access_token', data.access_token);
+                // Decode token to get role (simple decode, verify happens on server)
+                const payload = JSON.parse(atob(data.access_token.split('.')[1]));
+                localStorage.setItem('user_role', payload.role);
+
+                window.location.href = '/dashboard';
+            }
+
+        } catch (err) {
+            errorDiv.textContent = err.message;
+            errorDiv.classList.remove('hidden');
+        }
+    });
+</script>
+{% endblock %}

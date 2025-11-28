@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="container mt-4" style="max-width: 600px;">
+    <div class="card">
+        <h2>Weekly Wellbeing Survey</h2>
+        <p class="text-muted" style="margin-bottom: 2rem;">Please answer honestly. Your data helps us support you.</p>
+
+        <div id="surveyError" class="alert hidden"></div>
+        <div id="surveySuccess" class="alert hidden"
+            style="background-color: rgba(34, 197, 94, 0.1); border-color: var(--success); color: var(--success);">
+            Survey submitted successfully!</div>
+
+        <form id="surveyForm">
+            <div class="form-group">
+                <label for="week">Week Number</label>
+                <input type="number" id="week" name="week" min="1" max="52" required>
+            </div>
+            <div class="form-group">
+                <label for="year">Year</label>
+                <input type="number" id="year" name="year" value="2023" required>
+            </div>
+
+            <div class="form-group">
+                <label for="stress">Stress Level (1-5)</label>
+                <select id="stress" name="stress" required>
+                    <option value="">Select...</option>
+                    <option value="1">1 - Very Low</option>
+                    <option value="2">2 - Low</option>
+                    <option value="3">3 - Moderate</option>
+                    <option value="4">4 - High</option>
+                    <option value="5">5 - Very High</option>
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label for="sleep">Hours of Sleep (Avg)</label>
+                <input type="number" id="sleep" name="sleep" min="0" max="24" required>
+            </div>
+
+            <div style="display: flex; gap: 1rem;">
+                <button type="submit" style="flex: 1;">Submit</button>
+                <button type="button" id="skipBtn"
+                    style="flex: 1; background-color: var(--bg-body); border: 1px solid var(--border); color: var(--text-muted);">Skip
+                    Survey</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    // Pre-fill week/year logic could go here
+    const token = localStorage.getItem('access_token');
+    const payload = token ? JSON.parse(atob(token.split('.')[1])) : {};
+    const studentId = payload.sub; // Assuming sub is user_id/student_id
+
+    document.getElementById('surveyForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const errorDiv = document.getElementById('surveyError');
+        const successDiv = document.getElementById('surveySuccess');
+
+        errorDiv.classList.add('hidden');
+        successDiv.classList.add('hidden');
+
+        const formData = {
+            student_id: studentId,
+            week: parseInt(document.getElementById('week').value),
+            year: parseInt(document.getElementById('year').value),
+            stress: parseInt(document.getElementById('stress').value),
+            sleep: parseInt(document.getElementById('sleep').value)
+        };
+
+        try {
+            await apiCall('/surveys/', 'POST', formData);
+            successDiv.classList.remove('hidden');
+            document.getElementById('surveyForm').reset();
+        } catch (err) {
+            errorDiv.textContent = err.message;
+            errorDiv.classList.remove('hidden');
+        }
+    });
+
+    document.getElementById('skipBtn').addEventListener('click', async () => {
+        if (!confirm('Are you sure you want to skip this week? This will be recorded.')) return;
+
+        const week = document.getElementById('week').value;
+        const year = document.getElementById('year').value;
+
+        if (!week || !year) {
+            alert('Please enter Week and Year to skip.');
+            return;
+        }
+
+        try {
+            await apiCall(`/surveys/${studentId}/skip`, 'POST', {
+                week: parseInt(week),
+                year: parseInt(year)
+            });
+            alert('Survey skipped.');
+            window.location.href = '/dashboard';
+        } catch (err) {
+            alert(err.message);
+        }
+    });
+</script>
+{% endblock %}

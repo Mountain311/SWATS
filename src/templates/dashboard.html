@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="container mt-4">
+    <h1 id="welcomeMsg" style="margin-bottom: 2rem;">Dashboard</h1>
+
+    <!-- Staff View (Director/Officer) -->
+    <div id="staffView" class="hidden">
+        <div class="card">
+            <h2>Analytics Dashboard</h2>
+            <p class="mt-4">View student risk analysis and academic performance.</p>
+            <div style="margin-top: 2rem; display: flex; gap: 1rem;">
+                <a href="/analytics" class="button"
+                    style="background-color: var(--primary); color: white; padding: 0.75rem 1.5rem; text-decoration: none; border-radius: 0.5rem;">Risk
+                    Analytics</a>
+                <a href="/academic-analytics" class="button"
+                    style="background-color: var(--secondary); color: white; padding: 0.75rem 1.5rem; text-decoration: none; border-radius: 0.5rem;">Academic
+                    Analytics</a>
+            </div>
+        </div>
+    </div>
+
+    <!-- Student View -->
+    <div id="studentView" class="hidden">
+        <div class="card">
+            <h2>Your Wellbeing Status</h2>
+            <p class="mt-4">Track your wellbeing journey and submit weekly surveys.</p>
+            <div style="margin-top: 2rem;">
+                <a href="/survey" class="button"
+                    style="background-color: var(--primary); color: white; padding: 0.75rem 1.5rem; text-decoration: none; border-radius: 0.5rem;">Take
+                    Weekly Survey</a>
+            </div>
+        </div>
+    </div>
+
+    <!-- Leader View (Staff) -->
+    <div id="leaderView" class="hidden">
+        <div class="card">
+            <h2>Module Management</h2>
+            <p class="mt-4">View your modules, student attendance, and grades.</p>
+            <div style="margin-top: 2rem;">
+                <a href="/leader" class="button"
+                    style="background-color: var(--primary); color: white; padding: 0.75rem 1.5rem; text-decoration: none; border-radius: 0.5rem;">View
+                    My Modules</a>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        const role = localStorage.getItem('user_role');
+        const welcomeMsg = document.getElementById('welcomeMsg');
+
+        if (role === 'STUDENT') {
+            document.getElementById('studentView').classList.remove('hidden');
+            welcomeMsg.textContent = 'Student Dashboard';
+        } else if (role === 'DIRECTOR' || role === 'OFFICER') {
+            document.getElementById('staffView').classList.remove('hidden');
+            welcomeMsg.textContent = 'Staff Dashboard';
+        } else if (role === 'STAFF') {
+            document.getElementById('leaderView').classList.remove('hidden');
+            welcomeMsg.textContent = 'Module Leader Dashboard';
+        }
+    });
+</script>
+{% endblock %}

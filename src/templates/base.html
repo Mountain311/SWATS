@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SWATS - Student Wellbeing</title>
+    <link rel="stylesheet" href="{{ url_for('ui.static', filename='css/style.css') }}">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+    <nav class="navbar">
+        <div class="container">
+            <a href="/" class="brand">SWATS</a>
+            <div class="nav-links" id="navLinks">
+                <!-- Links will be populated by JS based on role -->
+            </div>
+            <div class="user-info" id="userInfo">
+                <!-- User info will be populated by JS -->
+            </div>
+        </div>
+    </nav>
+
+    <main class="container">
+        <div id="flash-messages"></div>
+        {% block content %}{% endblock %}
+    </main>
+
+    <script src="{{ url_for('ui.static', filename='js/main.js') }}"></script>
+    {% block scripts %}{% endblock %}
+</body>
+</html>
